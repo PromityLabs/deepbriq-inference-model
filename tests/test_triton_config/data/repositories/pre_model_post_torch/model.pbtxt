@@ -1,0 +1,16 @@
+name: "pre_model_post_torch"
+platform: "pytorch_libtorch"
+max_batch_size: 32
+input {
+  name: "IMAGE_FIXED"
+  data_type: TYPE_FP32
+  dims: [3, 16, 16]
+}
+output {
+  name: "SCORES"
+  data_type: TYPE_FP32
+  dims: [5]
+}
+dynamic_batching {
+  preferred_batch_size: [32]
+}

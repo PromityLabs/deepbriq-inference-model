@@ -1,0 +1,105 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deepbriq-inference-model"
+dynamic = ["version"]
+description = "Export a model with its pre- and postprocessing, and run the chain locally (PyTorch, ONNX Runtime) or on a Triton server."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Promity sp. z o. o." }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
+]
+# Lower bounds only: the oldest releases tested in tests/envs/ (torch 2.4 is the oldest whose CUDA libraries ONNX
+# Runtime 1.23.2 can use, numpy 1.26 the oldest with wheels for Python 3.12). The newest tested torch is 2.15. torch
+# 2.9 and 2.10 are left out: their ONNX exporter writes other input names (for example SCORES_orig) than the ones
+# asked for, and saving such a stage fails.
+# ONNX Runtime is not a dependency: it comes in a CPU build (onnxruntime) and a GPU build (onnxruntime-gpu) that must
+# not be installed side by side, so the application chooses one (deepbriq does, with its cpu and cuda extras).
+# Without it, exported ONNX files are saved but not checked, and ONNX stages cannot run locally.
+# onnxscript: the new ONNX exporter of torch (the default from torch 2.9) imports it when a stage is exported.
+# tritonclient 2.69 to 2.71 import pkg_resources (setuptools 81 or older); from 2.72 on they do not.
+# With tritonclient 2.69 install cuda-python below 13.4.1 (tritonclient 2.75 has no such limit).
+dependencies = [
+    "cuda-python>=13",
+    "numpy>=1.26",
+    "onnx>=1.19.1",
+    "onnxscript>=0.7.2",
+    "torch>=2.4,!=2.9.*,!=2.10.*",
+    "tritonclient[grpc,http]>=2.69",
+]
+
+[project.urls]
+Homepage = "https://github.com/PromityLabs/deepbriq-inference-model"
+Repository = "https://github.com/PromityLabs/deepbriq-inference-model"
+Issues = "https://github.com/PromityLabs/deepbriq-inference-model/issues"
+
+[project.optional-dependencies]
+dev = [
+    "black",
+    "build",
+    "hypothesis",
+    "mypy",
+    "pillow",
+    "pytest",
+    "pytest-cov",
+    "pytest-timeout",
+    "torchvision",
+    "twine",
+]
+
+[tool.setuptools.dynamic]
+version = { attr = "deepbriq_inference_model.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+deepbriq_inference_model = ["py.typed"]
+
+[tool.pytest.ini_options]
+addopts = "--cov=deepbriq_inference_model -p no:warnings --doctest-modules --strict-markers"
+testpaths = [
+    "tests",
+]
+# A test that runs longer than this many seconds is aborted and fails, instead of hanging the run: the longest
+# test takes about 15 s, and the first e2e test also starts the Triton container (up to 300 s, tests/conftest.py).
+# The signal method raises in the test, so fixtures still clean up (Triton containers are removed).
+timeout = 600
+timeout_method = "signal"
+# Test layers (see CONTRIBUTING.md). "unit" is added to every test without another layer marker,
+# "e2e" follows from the Triton fixture a test uses (tests/conftest.py).
+markers = [
+    "unit: CPU only, no Docker",
+    "export: export stage of the version matrix",
+    "run: run stage of the version matrix",
+    "e2e: needs a Triton container",
+    "gpu: needs a CUDA device",
+]
+
+[tool.mypy]
+mypy_path = "src"
+check_untyped_defs = true
+ignore_missing_imports = true
+no_implicit_optional = true
+show_error_codes = true
+# strict_equality = true
+warn_no_return = true
+strict_optional = true
+warn_redundant_casts = true
+# warn_unreachable = true
+warn_unused_configs = true
+
+[tool.coverage.report]
+# The bodies of abstract methods are never executed; the subclasses that implement them are what the tests cover.
+exclude_also = ["@(abc\\.)?abstractmethod"]

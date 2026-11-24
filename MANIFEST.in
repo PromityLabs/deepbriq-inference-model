@@ -1,0 +1,5 @@
+# The sdist carries the package, not the tests: they need data and tools that live in the repository.
+prune tests
+prune examples
+# The documents of the project travel with the sdist.
+include SECURITY.md FUTURE.md NOTICE

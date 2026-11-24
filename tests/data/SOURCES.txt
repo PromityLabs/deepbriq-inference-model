@@ -1,0 +1,17 @@
+Pictures in this directory. All of them come from Wikimedia Commons and were scaled down (longest side 640 px) to keep
+the repository small. The tests use them only as input data: they never check what a picture shows.
+
+duck.jpg
+    Labrador Duck, chromolithograph after a painting by Louis Agassiz Fuertes, from "A Natural History of Ducks"
+    (Houghton Mifflin, 1922-1926). Licence on Commons: public domain.
+    https://commons.wikimedia.org/wiki/File:Camptorynchus_labradoriusNHDP078CB.jpg
+
+baseball.jpg
+    "William J. Bradley, Toronto (baseball)", 1911, Bain News Service, Library of Congress.
+    Licence on Commons: no restrictions (rights statement of the Library of Congress).
+    https://commons.wikimedia.org/wiki/File:(William_J._Bradley,_Toronto_(baseball))_LOC_2163449080.jpg
+
+london.jpg
+    Engraving from page 73 of "London and its Environs", British Library (Mechanical Curator collection).
+    Licence on Commons: public domain.
+    https://commons.wikimedia.org/wiki/File:Image_taken_from_page_73_of_%27London_and_its_Environs._A_picturesque_survey_of_the_metropolis_and_the_suburbs_..._Translated_by_Henry_Frith._With_..._illustrations%27_(11100511984).jpg

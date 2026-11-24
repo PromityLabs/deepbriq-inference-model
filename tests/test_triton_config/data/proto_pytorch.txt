@@ -1,0 +1,16 @@
+name: "model"
+platform: "pytorch_libtorch"
+max_batch_size: 32
+input {
+  name: "IMAGE__2"
+  data_type: TYPE_FP32
+  dims: [3, -1, -1]
+}
+output {
+  name: "OUTPUT__1"
+  data_type: TYPE_FP32
+  dims: [1000]
+}
+dynamic_batching {
+  preferred_batch_size: [32]
+}

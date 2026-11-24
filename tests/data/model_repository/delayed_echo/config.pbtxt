@@ -1,0 +1,21 @@
+# Echo model with an input-controlled delay, for the result-order test (tests/matrix/test_run_triton.py,
+# test_grpc_result_order). One instance per item of the test's call, so all items run at the same time
+# and finish in the order of their delays; the test reads the item count from instance_group below.
+# Needs Triton's Python backend (included in the -py3 images).
+name: "delayed_echo"
+backend: "python"
+max_batch_size: 0
+input {
+  name: "DELAY_MS"
+  data_type: TYPE_FP32
+  dims: [1]
+}
+output {
+  name: "ECHO"
+  data_type: TYPE_FP32
+  dims: [1]
+}
+instance_group {
+  count: 8
+  kind: KIND_CPU
+}

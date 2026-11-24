@@ -1,0 +1,189 @@
+# The tests that need no GPU and no Docker. Runs for pull requests, also from forks: no secrets, a read-only token,
+# GitHub-hosted runners only. The tests that need a GPU or Docker are run by hand with the scripts in tests/infra.
+# A tag "v<version>" also publishes the wheel and sdist to PyPI when these tests pass (job "publish").
+name: ci
+on:
+  pull_request: {}
+  push:
+    branches: [master]
+    tags: ["v*"]
+permissions: {}
+env:
+  # The CPU-only builds of torch and ONNX Runtime (tests/envs/cpu/): about 1 GB instead of 6 to 7 GB per environment.
+  TOOLCHAIN_FLAVOR: cpu
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  versions:
+    # WHAT THIS WORKFLOW TESTS: the files of tests/envs/cpu/, each pinning torch, ONNX Runtime and everything else.
+    # A file named torch-* is a torch to test (unit tests and export); every file is an ONNX Runtime to test (run).
+    # Add or remove a file there, not here. tests/infra/test_cpu.sh reads the same files.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: read }
+    outputs:
+      unit: ${{ steps.lists.outputs.torches }}
+      export: ${{ steps.lists.outputs.torches }}
+      run: ${{ steps.lists.outputs.environments }}
+      wheel: torch-2.8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: lists
+        working-directory: tests/envs/cpu
+        run: |
+          json_list() { python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "$@"; }
+          echo "torches=$(json_list $(basename -s .txt torch-*.txt))" >> "$GITHUB_OUTPUT"
+          echo "environments=$(json_list $(basename -s .txt *.txt))" >> "$GITHUB_OUTPUT"
+
+  static:
+    # Static analysis, and the wheel and sdist checks.
+    needs: versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tests/infra/free_disk.sh
+      - id: python
+        # The first line of the environment file names its Python ("# python 3.12").
+        run: echo "version=$(sed -n '1s/^# python //p' "tests/envs/cpu/$ENVIRONMENT.txt")" >> "$GITHUB_OUTPUT"
+        env:
+          ENVIRONMENT: ${{ needs.versions.outputs.wheel }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "${{ steps.python.outputs.version }}" }
+      - run: python -m pip install --quiet -r tests/infra/uv.txt
+      - run: tests/infra/check_static.sh
+      - run: tests/infra/check_wheel.sh
+        env:
+          TOOLCHAIN: ${{ needs.versions.outputs.wheel }}
+      # Known advisories of the packages of the newest environment: shown in the log, never failing the workflow (an
+      # advisory in a dependency is not a fault of the change under test).
+      - run: tests/infra/check_dependencies.sh torch-latest
+        continue-on-error: true
+      # The files that were checked are the files that "publish" uploads.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: build/wheel/dist/*
+
+  unit:
+    # The unit tests, one job per environment.
+    needs: versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions: { contents: read }
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: ${{ fromJSON(needs.versions.outputs.unit) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tests/infra/free_disk.sh
+      - id: python
+        # The first line of the environment file names its Python ("# python 3.12").
+        run: echo "version=$(sed -n '1s/^# python //p' "tests/envs/cpu/$ENVIRONMENT.txt")" >> "$GITHUB_OUTPUT"
+        env:
+          ENVIRONMENT: ${{ matrix.toolchain }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "${{ steps.python.outputs.version }}" }
+      - run: python -m pip install --quiet -r tests/infra/uv.txt
+      - run: tests/infra/run_unit.sh
+        env:
+          TOOLCHAIN: ${{ matrix.toolchain }}
+          DEEPBRIQ_MODEL_ARTEFACTS: ${{ runner.temp }}/artefacts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: unit-${{ matrix.toolchain }}
+          path: ${{ runner.temp }}/artefacts/*.xml
+
+  export:
+    # Write the ONNX files of the catalogue models with the torch of one environment, once, and keep them.
+    needs: versions
+    name: export (${{ matrix.exporter }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions: { contents: read }
+    strategy:
+      fail-fast: false
+      matrix:
+        exporter: ${{ fromJSON(needs.versions.outputs.export) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tests/infra/free_disk.sh
+      - id: python
+        # The first line of the environment file names its Python ("# python 3.12").
+        run: echo "version=$(sed -n '1s/^# python //p' "tests/envs/cpu/$ENVIRONMENT.txt")" >> "$GITHUB_OUTPUT"
+        env:
+          ENVIRONMENT: ${{ matrix.exporter }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "${{ steps.python.outputs.version }}" }
+      - run: python -m pip install --quiet -r tests/infra/uv.txt
+      - run: tests/infra/export_onnx.sh
+        env:
+          TOOLCHAIN: ${{ matrix.exporter }}
+          DEEPBRIQ_MODEL_ARTEFACTS: ${{ runner.temp }}/artefacts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: onnx-${{ matrix.exporter }}
+          path: ${{ runner.temp }}/artefacts
+
+  run:
+    # Run the files of one exporter on the CPU with the ONNX Runtime of one environment. Every exporter meets every runtime.
+    needs: [versions, export]
+    name: run (files of ${{ matrix.exporter }}, ONNX Runtime of ${{ matrix.runtime }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions: { contents: read }
+    strategy:
+      fail-fast: false
+      matrix:
+        exporter: ${{ fromJSON(needs.versions.outputs.export) }}
+        runtime: ${{ fromJSON(needs.versions.outputs.run) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tests/infra/free_disk.sh
+      - id: python
+        # The first line of the environment file names its Python ("# python 3.12").
+        run: echo "version=$(sed -n '1s/^# python //p' "tests/envs/cpu/$ENVIRONMENT.txt")" >> "$GITHUB_OUTPUT"
+        env:
+          ENVIRONMENT: ${{ matrix.runtime }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "${{ steps.python.outputs.version }}" }
+      - run: python -m pip install --quiet -r tests/infra/uv.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: onnx-${{ matrix.exporter }}
+          path: ${{ runner.temp }}/artefacts
+      - run: tests/infra/run_onnx_local.sh
+        env:
+          TOOLCHAIN: ${{ matrix.runtime }}
+          DEEPBRIQ_MODEL_ARTEFACTS: ${{ runner.temp }}/artefacts
+
+  publish:
+    # Upload the wheel and sdist to PyPI, only for a tag "v<version>". No token is stored: PyPI trusts this
+    # repository, this workflow file and the environment "pypi".
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [static, unit, run]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions: { contents: read, id-token: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tests/infra/check_tag.sh "$TAG"
+        env:
+          TAG: ${{ github.ref_name }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
